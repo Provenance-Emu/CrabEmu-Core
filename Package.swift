@@ -37,8 +37,8 @@ let package = Package(
         .package(path: "../../PVPlists"),
         .package(path: "../../PVSupport"),
         .package(path: "../../PVSettings"),
-        .package(name: "PVPrimitives", path: "../PVPrimitives/"),
-        .package(url: "https://github.com/Provenance-Emu/SwiftGenPlugin.git", branch: "develop"),
+        .package(name: "PVPrimitives", path: "../../PVPrimitives"),
+        .package(url: "https://github.com/Provenance-Emu/SwiftGenPlugin.git", from: "1.1.3"),
         
         //        .package(path: "../../External/minizip")
         .package(url: "https://github.com/ZipArchive/ZipArchive.git", branch: "master"),
