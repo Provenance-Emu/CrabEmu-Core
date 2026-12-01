@@ -1,0 +1,27 @@
+name: Swift package resolution
+on:
+  push:
+    branches: [provenance]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Provenance-Emu/Provenance
+          ref: develop
+          path: app
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /PV*/
+      - uses: actions/checkout@v4
+        with:
+          path: app/Cores/CrabEMU
+      - name: Resolve the core in the app's package layout
+        working-directory: app/Cores/CrabEMU
+        run: |
+          xcodebuild -version | grep -E '^Xcode 27([.]|$)'
+          swift package --only-use-versions-from-resolved-file show-dependencies --format flatlist
