@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Provenance-Emu/Provenance
-          ref: develop
+          # A coordinated package migration can test its published host commit before develop adopts it.
+          ref: ${{ vars.PROVENANCE_PACKAGE_LAYOUT_REF || 'develop' }}
           path: app
           sparse-checkout-cone-mode: false
           sparse-checkout: |
