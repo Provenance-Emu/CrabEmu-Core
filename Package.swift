@@ -8,23 +8,43 @@ import PackageDescription
 
 // The CrabEmu engine (plain C, no Provenance modules) ships as a static
 // XCFramework on this repository's GitHub releases, so app builds link it
-// instead of compiling it. Release archives are built from this same target:
+// instead of compiling it. Release archives are built from the libcrabemu target:
 //   PV_CRABEMU_BUILD_ENGINE=1  manifest exposes only the engine (Scripts/build_engine.sh)
 //   PV_CRABEMU_USE_BINARY=release (default once a release is pinned) | 1 (local
 //   build/engine archive) | 0 (compile the engine from source)
+// In binary mode libcrabemu keeps its headers and Clang module but compiles only
+// a stub; its object code comes from CrabEmuEngine.
 let environment = ProcessInfo.processInfo.environment
 let engineOnly = environment["PV_CRABEMU_BUILD_ENGINE"] == "1"
 let engineRelease: (tag: String, checksum: String)? = nil
 let engineMode = environment["PV_CRABEMU_USE_BINARY"] ?? (engineRelease == nil ? "0" : "release")
 
-let sourceEngine = Target.target(
+let binaryEngine: Target?
+switch (engineOnly ? "0" : engineMode, engineRelease) {
+case ("release", let release?):
+    binaryEngine = .binaryTarget(
+        name: "CrabEmuEngine",
+        url: "https://github.com/Provenance-Emu/CrabEmu-Core/releases/download/\(release.tag)/CrabEmuEngine.xcframework.zip",
+        checksum: release.checksum)
+case ("1", _):
+    binaryEngine = .binaryTarget(name: "CrabEmuEngine", path: "build/engine/CrabEmuEngine.xcframework")
+default:
+    binaryEngine = nil
+}
+let engineBinaryDependency: [Target.Dependency] = binaryEngine.map { [.target(name: $0.name)] } ?? []
+
+@MainActor func engineSources(_ sources: [String], stub: String) -> [String] {
+    binaryEngine == nil ? sources : [stub]
+}
+
+let engineTarget = Target.target(
     name: "libcrabemu",
     // minizip (unz*) comes from ZipArchive at the final link, so the
     // standalone engine archive leaves those symbols undefined.
-    dependencies: engineOnly ? [] : ["ZipArchive"],
+    dependencies: (engineOnly ? [] : ["ZipArchive"]) + engineBinaryDependency,
     exclude: [
     ],
-    sources: [
+    sources: engineSources([
         "crabemu/consoles/colecovision/colecomem.c",
         "crabemu/consoles/colecovision/colecovision.c",
         "crabemu/consoles/nes/mappers/nesmapper0.c",
@@ -73,7 +93,7 @@ let sourceEngine = Target.target(
         "crabemu/sound/ym2413.c",
         //                "crabemu/utils/minizip/ioapi.c",
         //                "crabemu/utils/minizip/unzip.c",
-    ],
+    ], stub: "engine_link.c"),
     packageAccess: true,
     cSettings: [
         .define("CRABZ80_NO_READMAP_FALLBACK"),
@@ -106,21 +126,6 @@ let sourceEngine = Target.target(
     ]
 )
 
-let engine: Target
-switch (engineOnly ? "0" : engineMode, engineRelease) {
-case ("release", let release?):
-    engine = .binaryTarget(
-        name: "CrabEmuEngine",
-        url: "https://github.com/Provenance-Emu/CrabEmu-Core/releases/download/\(release.tag)/CrabEmuEngine.xcframework.zip",
-        checksum: release.checksum)
-case ("1", _):
-    engine = .binaryTarget(name: "CrabEmuEngine", path: "build/engine/CrabEmuEngine.xcframework")
-default:
-    engine = sourceEngine
-}
-let engineDependency = Target.Dependency.target(name: engine.name)
-// A binary engine carries no linker settings or dependencies of its own.
-let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["ZipArchive"] : []
 
 // Only one Package may be created: SwiftPM serializes the instance it sees.
 @MainActor func appPackage() -> Package { Package(
@@ -163,7 +168,7 @@ let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["Zip
         //        .package(path: "../../External/minizip")
         .package(url: "https://github.com/ZipArchive/ZipArchive.git", branch: "master"),
     ],
-    targets: [
+    targets: (binaryEngine.map { [$0] } ?? []) + [
         // MARK: ---- Core ----
 
         .target(
@@ -175,7 +180,7 @@ let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["Zip
                 "PVAudio",
                 "PVSupport",
                 "PVPrimitives",
-                engineDependency,
+                "libcrabemu",
                 "PVPlists",
                 "PVSettings",
                 "PVCrabEmuBridge"
@@ -206,8 +211,8 @@ let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["Zip
                 "PVCoreObjCBridge",
                 "PVObjCUtils",
                 "PVSettings",
-                engineDependency,
-            ] + engineLinkDependencies,
+                "libcrabemu",
+            ],
             cSettings: [
                 .define("USE_STRUCTS", to: "1"),
                 .define("__LIBRETRO__", to: "1"),
@@ -230,14 +235,9 @@ let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["Zip
                 .headerSearchPath("../libcrabemu/crabemu/utils/"),
                 .headerSearchPath("../libcrabemu/crabemu/utils/minizip"),
                 .headerSearchPath("../libcrabemu/crabemu/utils/scale2x"),
-            ],
-            // The engine's system libraries, which a binary engine cannot declare.
-            linkerSettings: [
-                .linkedLibrary("z"),
-                .linkedLibrary("bz2")
             ]
         ),
-        engine,
+        engineTarget,
         // MARK: --- Tests
         .testTarget(
             name: "PVCrabEmuTests",
@@ -251,8 +251,8 @@ let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["Zip
 @MainActor func enginePackage() -> Package { Package(
     name: "CrabEmuEngine",
     platforms: [.iOS(.v17), .tvOS(.v17)],
-    products: [.library(name: "CrabEmuEngine", type: .static, targets: [sourceEngine.name])],
-    targets: [sourceEngine],
+    products: [.library(name: "CrabEmuEngine", type: .static, targets: [engineTarget.name])],
+    targets: [engineTarget],
     cLanguageStandard: .gnu11
 ) }
 
