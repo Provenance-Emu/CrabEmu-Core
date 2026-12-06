@@ -123,7 +123,7 @@ let engineDependency = Target.Dependency.target(name: engine.name)
 let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["ZipArchive"] : []
 
 // Only one Package may be created: SwiftPM serializes the instance it sees.
-func appPackage() -> Package { Package(
+@MainActor func appPackage() -> Package { Package(
     name: "PVCoreCrabEmu",
     platforms: [
         .iOS(.v17),
@@ -248,7 +248,7 @@ func appPackage() -> Package { Package(
     cxxLanguageStandard: .gnucxx17
 ) }
 
-func enginePackage() -> Package { Package(
+@MainActor func enginePackage() -> Package { Package(
     name: "CrabEmuEngine",
     platforms: [.iOS(.v17), .tvOS(.v17)],
     products: [.library(name: "CrabEmuEngine", type: .static, targets: [sourceEngine.name])],
