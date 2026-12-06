@@ -1,9 +1,129 @@
 // swift-tools-version:6.0
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
+import Foundation
 import PackageDescription
 
-let package = Package(
+// MARK: - Engine
+
+// The CrabEmu engine (plain C, no Provenance modules) ships as a static
+// XCFramework on this repository's GitHub releases, so app builds link it
+// instead of compiling it. Release archives are built from this same target:
+//   PV_CRABEMU_BUILD_ENGINE=1  manifest exposes only the engine (Scripts/build_engine.sh)
+//   PV_CRABEMU_USE_BINARY=release (default once a release is pinned) | 1 (local
+//   build/engine archive) | 0 (compile the engine from source)
+let environment = ProcessInfo.processInfo.environment
+let engineOnly = environment["PV_CRABEMU_BUILD_ENGINE"] == "1"
+let engineRelease: (tag: String, checksum: String)? = nil
+let engineMode = environment["PV_CRABEMU_USE_BINARY"] ?? (engineRelease == nil ? "0" : "release")
+
+let sourceEngine = Target.target(
+    name: "libcrabemu",
+    // minizip (unz*) comes from ZipArchive at the final link, so the
+    // standalone engine archive leaves those symbols undefined.
+    dependencies: engineOnly ? [] : ["ZipArchive"],
+    exclude: [
+    ],
+    sources: [
+        "crabemu/consoles/colecovision/colecomem.c",
+        "crabemu/consoles/colecovision/colecovision.c",
+        "crabemu/consoles/nes/mappers/nesmapper0.c",
+        "crabemu/consoles/nes/mappers/nesmapper1.c",
+        "crabemu/consoles/nes/mappers/nesmapper2.c",
+        "crabemu/consoles/nes/mappers/nesmapper3.c",
+        "crabemu/consoles/nes/mappers/nesmapper66.c",
+        "crabemu/consoles/nes/mappers/nesmapper7.c",
+        "crabemu/consoles/nes/mappers/nesmapper9.c",
+        "crabemu/consoles/nes/nes.c",
+        "crabemu/consoles/nes/nesmem.c",
+        "crabemu/consoles/nes/nesppu.c",
+        "crabemu/consoles/sms/93c46.c",
+        "crabemu/consoles/sms/cheats.c",
+        "crabemu/consoles/sms/mapper-4PAA.c",
+        "crabemu/consoles/sms/mapper-93c46.c",
+        "crabemu/consoles/sms/mapper-codemasters.c",
+        "crabemu/consoles/sms/mapper-janggun.c",
+        "crabemu/consoles/sms/mapper-korean.c",
+        "crabemu/consoles/sms/mapper-koreanmsx.c",
+        "crabemu/consoles/sms/mapper-none.c",
+        "crabemu/consoles/sms/mapper-sega.c",
+        "crabemu/consoles/sms/mapper-sg1000.c",
+        "crabemu/consoles/sms/mappers.c",
+        "crabemu/consoles/sms/sdscterminal.c",
+        "crabemu/consoles/sms/sms.c",
+        "crabemu/consoles/sms/smsmem-gg.c",
+        "crabemu/consoles/sms/smsmem.c",
+        "crabemu/consoles/sms/smsvdp.c",
+        "crabemu/consoles/sms/smsz80.c",
+        "crabemu/consoles/sms/terebi.c",
+        "crabemu/consoles/sms/tms9918a.c",
+        "crabemu/cpu/Crab6502/Crab6502.c",
+        "crabemu/cpu/Crab6502/Crab6502d.c",
+        "crabemu/cpu/CrabZ80/CrabZ80.c",
+        "crabemu/cpu/CrabZ80/CrabZ80d.c",
+        "crabemu/fmemopen/fmemopen.c",
+        "crabemu/fmemopen/open_memstream.c",
+        "crabemu/rom.c",
+        "crabemu/sound/nes_apu/fds_snd.c",
+        "crabemu/sound/nes_apu/mmc5_snd.c",
+        "crabemu/sound/nes_apu/nes_apu.c",
+        "crabemu/sound/nes_apu/vrcvisnd.c",
+        "crabemu/sound/nesapu-nosefart.c",
+        "crabemu/sound/sn76489.c",
+        "crabemu/sound/ym2413.c",
+        //                "crabemu/utils/minizip/ioapi.c",
+        //                "crabemu/utils/minizip/unzip.c",
+    ],
+    packageAccess: true,
+    cSettings: [
+        .define("CRABZ80_NO_READMAP_FALLBACK"),
+        .define("IN_CRABEMU"),
+        
+        .define("USE_STRUCTS", to: "1"),
+        .define("__LIBRETRO__", to: "1"),
+        .define("HAVE_COCOATOUUCH", to: "1"),
+        .define("__GCCUNIX__", to: "1"),
+        .headerSearchPath("./"),
+        .headerSearchPath("crabemu/sound/"),
+        .headerSearchPath("crabemu/consoles/"),
+        .headerSearchPath("crabemu/consoles/chip8/"),
+        .headerSearchPath("crabemu/consoles/colecovision/"),
+        .headerSearchPath("crabemu/consoles/nes/"),
+        .headerSearchPath("crabemu/consoles/sms/"),
+        .headerSearchPath("crabemu/cpu/Crab6502/"),
+        .headerSearchPath("crabemu/cpu/CrabZ80/"),
+        .headerSearchPath("crabemu/cpu/cz80/"),
+        .headerSearchPath("crabemu/fmemopen/"),
+        .headerSearchPath("crabemu/sound/"),
+        .headerSearchPath("crabemu/sound/nes_apu"),
+        .headerSearchPath("crabemu/utils/"),
+        .headerSearchPath("crabemu/utils/minizip"),
+        .headerSearchPath("crabemu/utils/scale2x"),
+    ],
+    linkerSettings: [
+        .linkedLibrary("z"),
+        .linkedLibrary("bz2")
+    ]
+)
+
+let engine: Target
+switch (engineOnly ? "0" : engineMode, engineRelease) {
+case ("release", let release?):
+    engine = .binaryTarget(
+        name: "CrabEmuEngine",
+        url: "https://github.com/Provenance-Emu/CrabEmu-Core/releases/download/\(release.tag)/CrabEmuEngine.xcframework.zip",
+        checksum: release.checksum)
+case ("1", _):
+    engine = .binaryTarget(name: "CrabEmuEngine", path: "build/engine/CrabEmuEngine.xcframework")
+default:
+    engine = sourceEngine
+}
+let engineDependency = Target.Dependency.target(name: engine.name)
+// A binary engine carries no linker settings or dependencies of its own.
+let engineLinkDependencies: [Target.Dependency] = engine.type == .binary ? ["ZipArchive"] : []
+
+// Only one Package may be created: SwiftPM serializes the instance it sees.
+func appPackage() -> Package { Package(
     name: "PVCoreCrabEmu",
     platforms: [
         .iOS(.v17),
@@ -55,7 +175,7 @@ let package = Package(
                 "PVAudio",
                 "PVSupport",
                 "PVPrimitives",
-                "libcrabemu",
+                engineDependency,
                 "PVPlists",
                 "PVSettings",
                 "PVCrabEmuBridge"
@@ -86,8 +206,8 @@ let package = Package(
                 "PVCoreObjCBridge",
                 "PVObjCUtils",
                 "PVSettings",
-                "libcrabemu",
-            ],
+                engineDependency,
+            ] + engineLinkDependencies,
             cSettings: [
                 .define("USE_STRUCTS", to: "1"),
                 .define("__LIBRETRO__", to: "1"),
@@ -110,98 +230,14 @@ let package = Package(
                 .headerSearchPath("../libcrabemu/crabemu/utils/"),
                 .headerSearchPath("../libcrabemu/crabemu/utils/minizip"),
                 .headerSearchPath("../libcrabemu/crabemu/utils/scale2x"),
-            ]
-        ),
-        // MARK: ---- Emulator ----
-        .target(
-            name: "libcrabemu",
-            dependencies: [
-                //"minizip"
-                "ZipArchive"
             ],
-            exclude: [
-            ],
-            sources: [
-                "crabemu/consoles/colecovision/colecomem.c",
-                "crabemu/consoles/colecovision/colecovision.c",
-                "crabemu/consoles/nes/mappers/nesmapper0.c",
-                "crabemu/consoles/nes/mappers/nesmapper1.c",
-                "crabemu/consoles/nes/mappers/nesmapper2.c",
-                "crabemu/consoles/nes/mappers/nesmapper3.c",
-                "crabemu/consoles/nes/mappers/nesmapper66.c",
-                "crabemu/consoles/nes/mappers/nesmapper7.c",
-                "crabemu/consoles/nes/mappers/nesmapper9.c",
-                "crabemu/consoles/nes/nes.c",
-                "crabemu/consoles/nes/nesmem.c",
-                "crabemu/consoles/nes/nesppu.c",
-                "crabemu/consoles/sms/93c46.c",
-                "crabemu/consoles/sms/cheats.c",
-                "crabemu/consoles/sms/mapper-4PAA.c",
-                "crabemu/consoles/sms/mapper-93c46.c",
-                "crabemu/consoles/sms/mapper-codemasters.c",
-                "crabemu/consoles/sms/mapper-janggun.c",
-                "crabemu/consoles/sms/mapper-korean.c",
-                "crabemu/consoles/sms/mapper-koreanmsx.c",
-                "crabemu/consoles/sms/mapper-none.c",
-                "crabemu/consoles/sms/mapper-sega.c",
-                "crabemu/consoles/sms/mapper-sg1000.c",
-                "crabemu/consoles/sms/mappers.c",
-                "crabemu/consoles/sms/sdscterminal.c",
-                "crabemu/consoles/sms/sms.c",
-                "crabemu/consoles/sms/smsmem-gg.c",
-                "crabemu/consoles/sms/smsmem.c",
-                "crabemu/consoles/sms/smsvdp.c",
-                "crabemu/consoles/sms/smsz80.c",
-                "crabemu/consoles/sms/terebi.c",
-                "crabemu/consoles/sms/tms9918a.c",
-                "crabemu/cpu/Crab6502/Crab6502.c",
-                "crabemu/cpu/Crab6502/Crab6502d.c",
-                "crabemu/cpu/CrabZ80/CrabZ80.c",
-                "crabemu/cpu/CrabZ80/CrabZ80d.c",
-                "crabemu/fmemopen/fmemopen.c",
-                "crabemu/fmemopen/open_memstream.c",
-                "crabemu/rom.c",
-                "crabemu/sound/nes_apu/fds_snd.c",
-                "crabemu/sound/nes_apu/mmc5_snd.c",
-                "crabemu/sound/nes_apu/nes_apu.c",
-                "crabemu/sound/nes_apu/vrcvisnd.c",
-                "crabemu/sound/nesapu-nosefart.c",
-                "crabemu/sound/sn76489.c",
-                "crabemu/sound/ym2413.c",
-                //                "crabemu/utils/minizip/ioapi.c",
-                //                "crabemu/utils/minizip/unzip.c",
-            ],
-            packageAccess: true,
-            cSettings: [
-                .define("CRABZ80_NO_READMAP_FALLBACK"),
-                .define("IN_CRABEMU"),
-                
-                .define("USE_STRUCTS", to: "1"),
-                .define("__LIBRETRO__", to: "1"),
-                .define("HAVE_COCOATOUUCH", to: "1"),
-                .define("__GCCUNIX__", to: "1"),
-                .headerSearchPath("./"),
-                .headerSearchPath("crabemu/sound/"),
-                .headerSearchPath("crabemu/consoles/"),
-                .headerSearchPath("crabemu/consoles/chip8/"),
-                .headerSearchPath("crabemu/consoles/colecovision/"),
-                .headerSearchPath("crabemu/consoles/nes/"),
-                .headerSearchPath("crabemu/consoles/sms/"),
-                .headerSearchPath("crabemu/cpu/Crab6502/"),
-                .headerSearchPath("crabemu/cpu/CrabZ80/"),
-                .headerSearchPath("crabemu/cpu/cz80/"),
-                .headerSearchPath("crabemu/fmemopen/"),
-                .headerSearchPath("crabemu/sound/"),
-                .headerSearchPath("crabemu/sound/nes_apu"),
-                .headerSearchPath("crabemu/utils/"),
-                .headerSearchPath("crabemu/utils/minizip"),
-                .headerSearchPath("crabemu/utils/scale2x"),
-            ],
+            // The engine's system libraries, which a binary engine cannot declare.
             linkerSettings: [
                 .linkedLibrary("z"),
                 .linkedLibrary("bz2")
             ]
         ),
+        engine,
         // MARK: --- Tests
         .testTarget(
             name: "PVCrabEmuTests",
@@ -210,4 +246,14 @@ let package = Package(
     swiftLanguageModes: [.v5, .v6],
     cLanguageStandard: .gnu11,
     cxxLanguageStandard: .gnucxx17
-)
+) }
+
+func enginePackage() -> Package { Package(
+    name: "CrabEmuEngine",
+    platforms: [.iOS(.v17), .tvOS(.v17)],
+    products: [.library(name: "CrabEmuEngine", type: .static, targets: [sourceEngine.name])],
+    targets: [sourceEngine],
+    cLanguageStandard: .gnu11
+) }
+
+let package = engineOnly ? enginePackage() : appPackage()
