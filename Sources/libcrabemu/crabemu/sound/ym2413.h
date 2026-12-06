@@ -165,7 +165,7 @@ void ym2413_shutdown(YM2413 *fm);
 void ym2413_reset(YM2413 *fm);
 void ym2413_write(YM2413 *fm, int a, int v);
 void ym2413_update(YM2413 *fm, int16_t *buf, int samples);
-void ym2413_update_mono(YM2413 *fm, int16_t buf, int samples);
+void ym2413_update_mono(YM2413 *fm, int16_t *buf, int samples);
 unsigned char ym2413_read(YM2413 *fm, int a);
 
 #endif /*__YM2413_H__*/

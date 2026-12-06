@@ -1744,7 +1744,7 @@ void ym2413_update(YM2413 *fm, int16_t *buf, int samples) {
     sound_stream_update(fm, buf, samples);
 }
 
-void ym2413_update_mono(YM2413 *fm, int16_t buf, int samples) {
+void ym2413_update_mono(YM2413 *fm, int16_t *buf, int samples) {
     sound_stream_update_mono(fm, buf, samples);
 }
 
